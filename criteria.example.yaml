@@ -1,0 +1,17 @@
+# Hard filters (cheap, applied first). All optional.
+keywords_any: ["backend", "platform", "software engineer", "infrastructure"]   # title/department must contain one
+exclude_title: ["intern", "manager", "director", "principal"]
+locations: ["San Jose", "San Francisco", "Bay Area", "Remote - US"]
+remote: any               # remote | hybrid | onsite | any
+posted_within_days: 60    # jobs with unknown dates are kept
+
+# Optional: typed into the portal's own search box / passed as the ATS search param.
+# Narrows huge boards (e.g. Workday tenants with 2000+ jobs). Leave empty to fetch everything.
+search_text: ""
+
+# LLM scoring of jobs that pass the filters (skipped with --no-llm or when no API key is set).
+profile: |
+  6 years of Java/Python backend experience, distributed systems, Kafka, Kubernetes.
+  Looking for senior individual-contributor roles. Not interested in frontend or management.
+# resume_path: ~/resume.txt   # .txt/.md used as profile if profile is empty
+min_score: 60

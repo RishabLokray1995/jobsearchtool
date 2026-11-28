@@ -63,15 +63,17 @@ class Workday(Adapter):
     def fetch_all(self, params, client, search_text=""):
         api = self._api(params)
         jobs, offset, total = [], 0, None
+        self.last_total = None
         while True:
             body = {"appliedFacets": {}, "limit": self.PAGE, "offset": offset, "searchText": search_text}
             r = client.post(f"{api}/jobs", json=body, headers={"Content-Type": "application/json"})
             if r.status_code >= 400 and jobs:
-                break  # some tenants cap deep pagination
+                break  # still failing after retries; last_total lets the pipeline flag the run as incomplete
             r.raise_for_status()
             data = r.json()
             if total is None or data.get("total"):
                 total = data.get("total") or total  # only reliable on the first page
+            self.last_total = total
             posts = data.get("jobPostings") or []
             for j in posts:
                 path = j.get("externalPath", "")

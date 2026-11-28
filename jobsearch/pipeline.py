@@ -31,6 +31,10 @@ class Fetched:
     adapter: Adapter | None = None
     adapter_params: dict = field(default_factory=dict)
     expected_total: int | None = None  # how many jobs the site says it has, when known
+    blocked_status: int | None = None  # HTTP status when the site refused automated access (401/403/429)
+
+
+BLOCK_STATUSES = (401, 403, 429)
 
 
 @dataclass
@@ -50,7 +54,7 @@ def _via_adapter(adapter: Adapter, params: dict, client: PoliteClient, c: Criter
     log(f"[tier 1] {adapter.name} board {params} — calling its public API")
     jobs = adapter.fetch_all(params, client, search_text=c.search_text)
     recipes.put(Recipe(domain=domain, kind="ats", adapter=adapter.name, adapter_params=params))
-    return Fetched(jobs, "ats", adapter.name, adapter, params)
+    return Fetched(jobs, "ats", adapter.name, adapter, params, expected_total=adapter.last_total)
 
 
 def _try_api(session: BrowserSession, llm: LLM | None, client: PoliteClient, c: Criteria, domain: str,
@@ -136,7 +140,8 @@ def _run_recipe(r: Recipe, client: PoliteClient, c: Criteria, opts: Options) -> 
         if not a:
             return None
         log(f"[cache] {r.domain} is a {a.name} board")
-        return Fetched(a.fetch_all(r.adapter_params, client, search_text=c.search_text), "ats", a.name, a, r.adapter_params)
+        return Fetched(a.fetch_all(r.adapter_params, client, search_text=c.search_text), "ats", a.name, a,
+                       r.adapter_params, expected_total=a.last_total)
     if r.kind == "api" and not r.needs_browser:
         log(f"[cache] replaying known API {r.url[:90]}")
         stats: dict = {}
@@ -219,7 +224,8 @@ def fetch_jobs(url: str, c: Criteria, opts: Options, llm: LLM | None) -> Fetched
             jobs, recipe = dom_tier(s, llm, domain, log=log)
             if recipe:
                 recipes.put(recipe)
-            return Fetched(jobs, "dom", s.page.url, expected_total=expected)
+            blocked = s.doc_status if s.doc_status in BLOCK_STATUSES else None
+            return Fetched(jobs, "dom", s.page.url, expected_total=expected, blocked_status=blocked)
 
 
 # ---------------------------------------------------------------------------- full run
@@ -231,6 +237,10 @@ def run(url: str, c: Criteria, opts: Options, llm: LLM | None, filter_jobs: bool
     if _incomplete(len(jobs), fetched.expected_total):
         opts.log(f"WARNING INCOMPLETE: fetched {len(jobs)} of {fetched.expected_total} jobs the site reports. "
                  f"Results are partial. Rerun with --refresh, or investigate and fix the tool (see README).")
+    if not jobs and fetched.blocked_status:
+        opts.log(f"WARNING BLOCKED: the site answered HTTP {fetched.blocked_status} to automated access, so "
+                 f"0 jobs does not mean 0 openings. The block is not bypassed. Try the company's job board "
+                 f"directly (e.g. its Workday, Greenhouse, Lever or iCIMS page) and rerun with that URL.")
     if not filter_jobs:
         return jobs, fetched
     jobs = apply_filters(jobs, c)

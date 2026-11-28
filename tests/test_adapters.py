@@ -91,3 +91,25 @@ def test_oracle():
                                                   "WorkplaceType": "Hybrid", "PostedDate": "2025-03-01"}]}]})
     [j] = OracleRC().fetch_all({"host": "h.oraclecloud.com", "site": "CX_1"}, client())
     assert j.url.endswith("/sites/CX_1/job/9") and j.location == "Austin, TX"
+
+
+@respx.mock
+def test_polite_client_retries_rate_limit():
+    route = respx.get("https://x.test/a")
+    route.side_effect = [httpx.Response(429, headers={"Retry-After": "0"}), httpx.Response(200, json={"ok": 1})]
+    c = PoliteClient(delay=0)
+    assert c.get("https://x.test/a").json() == {"ok": 1} and route.call_count == 2
+
+
+@respx.mock
+def test_workday_rate_limited_midway_reports_total_for_incomplete_warning():
+    def page(offset, total):
+        return {"total": total, "jobPostings": [
+            {"title": f"T{offset + i}", "externalPath": f"/job/X/T_{offset + i}", "locationsText": "Remote",
+             "bulletFields": [f"R{offset + i}"]} for i in range(20)]}
+    route = respx.post("https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/Ext/jobs")
+    route.side_effect = [httpx.Response(200, json=page(0, 60))] + [httpx.Response(429)] * 5
+    p = {"host": "acme.wd1.myworkdayjobs.com", "tenant": "acme", "site": "Ext"}
+    w = Workday()
+    jobs = w.fetch_all(p, PoliteClient(delay=0, retries=2), )
+    assert len(jobs) == 20 and w.last_total == 60

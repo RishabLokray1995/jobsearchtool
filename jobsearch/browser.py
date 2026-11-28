@@ -17,7 +17,7 @@ BLOCKED_HOST_PARTS = (
     "segment.", "datadoghq", "browser-intake", "hotjar", "onetrust", "cookielaw", "trustarc", "cookiebot",
     "facebook", "fbcdn", "linkedin.com", "licdn", "newrelic", "nr-data", "sentry", "optimizely", "amplitude",
     "mixpanel", "intercom", "drift", "qualtrics", "bing.com", "clarity.ms", "demdex", "adobedtm", "omtrdc",
-    "tiktok", "twitter", "pendo", "fullstory", "launchdarkly", "statsig", "split.io", "heap", "cloudflareinsights",
+    "tiktok", "twitter", "reddit.com", "simpli.fi", "pendo", "fullstory", "launchdarkly", "statsig", "split.io", "heap", "cloudflareinsights",
     "hubspot", "hs-analytics", "marketo", "6sc.co", "bizible", "zdassets", "zendesk", "youtube", "vimeo",
     "fonts.", "typekit", "cdn-cgi", "osano", "usercentrics", "evidon", "branch.io", "appsflyer", "braze",
     "bugherd", "usersnap", "userway", "accessibe", "livechat", "olark", "wistia", "algolia-insights",
@@ -33,6 +33,13 @@ JOB_LINK_TEXT = re.compile(
     re.I)
 NEXT_TEXT = re.compile(r"^\s*(go to )?(next( page)?|load more( jobs| results)?|show more( jobs| results)?|"
                        r"more (jobs|results|positions)|view more( jobs)?|see more( jobs)?|[›»>]|→)\s*$", re.I)
+
+
+def is_tracker_url(url: str) -> bool:
+    """True for tracking/analytics hosts. BrowserSession aborts these requests so a careers page
+    cannot stall a run behind tracker-permission prompts."""
+    host = urlparse(url).hostname or ""
+    return any(part in host for part in BLOCKED_HOST_PARTS)
 
 
 @dataclass
@@ -60,6 +67,7 @@ class BrowserSession:
     headless: bool = True
     captured: list[Captured] = field(default_factory=list)
     request_urls: list[str] = field(default_factory=list)
+    doc_status: int | None = None  # HTTP status of the last page navigation
 
     def __enter__(self) -> "BrowserSession":
         self._pw = sync_playwright().start()
@@ -67,6 +75,11 @@ class BrowserSession:
         self._ctx = self._browser.new_context(user_agent=USER_AGENT, viewport={"width": 1366, "height": 900},
                                               locale="en-US")
         self.page: Page = self._ctx.new_page()
+        # Abort tracker requests at request time (document loads exempt): capture-time filtering
+        # alone still lets them out, which triggers permission prompts on gated runtimes.
+        self.page.route("**/*", lambda route: route.abort()
+                        if route.request.resource_type != "document" and is_tracker_url(route.request.url)
+                        else route.continue_())
         self.page.on("response", self._on_response)
         self.page.on("request", lambda req: self.request_urls.append(req.url))
         return self
@@ -117,7 +130,8 @@ class BrowserSession:
     # ------------------------------------------------------------------ navigation
     def goto(self, url: str, settle_ms: int = 2500) -> None:
         try:
-            self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            resp = self.page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            self.doc_status = resp.status if resp else None
         except PWError:
             pass
         self.settle(settle_ms)

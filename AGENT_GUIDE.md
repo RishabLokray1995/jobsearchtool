@@ -94,7 +94,8 @@ only remote US jobs at Stripe posted in the last 2 weeks that fit my profile
 ```
 use my profile, but this time look for engineering manager roles at Figma
 ```
-The agent writes a separate criteria file for this search and doesn't change your `criteria.yaml`.
+The agent copies your `criteria.yaml` for this search and adds your overrides. Your `criteria.yaml` never
+changes, and no criteria file is written from scratch.
 
 ### See everything a company has (no filtering)
 ```

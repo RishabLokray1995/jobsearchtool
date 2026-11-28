@@ -126,11 +126,16 @@ def text_or_join(value: Any) -> str:
 
 
 class PoliteClient:
-    """httpx client with a fixed delay between requests to the same host."""
+    """httpx client with a delay between requests to the same host. On 429/503 it honours
+    Retry-After (or backs off exponentially), retries, and permanently slows that host down."""
 
-    def __init__(self, delay: float = 0.6, timeout: float = 30.0):
+    RETRY_STATUSES = (429, 503)
+
+    def __init__(self, delay: float = 0.6, timeout: float = 30.0, retries: int = 4):
         self.delay = delay
+        self.retries = retries
         self._last: dict[str, float] = {}
+        self._slow: dict[str, float] = {}  # per-host extra delay learned from rate limiting
         self.client = httpx.Client(
             timeout=timeout,
             follow_redirects=True,
@@ -142,13 +147,29 @@ class PoliteClient:
         last = self._last.get(host)
         if last is not None:
             gap = time.monotonic() - last
-            if gap < self.delay:
-                time.sleep(self.delay - gap)
+            need = max(self.delay, self._slow.get(host, 0.0))
+            if gap < need:
+                time.sleep(need - gap)
         self._last[host] = time.monotonic()
 
+    @staticmethod
+    def _retry_after(r: httpx.Response, attempt: int) -> float:
+        try:
+            return min(float(r.headers["Retry-After"]), 60.0)
+        except (KeyError, ValueError):
+            return min(2.0 * 2 ** attempt, 30.0)
+
     def request(self, method: str, url: str, **kw) -> httpx.Response:
-        self._wait(url)
-        return self.client.request(method, url, **kw)
+        host = httpx.URL(url).host
+        for attempt in range(self.retries + 1):
+            self._wait(url)
+            r = self.client.request(method, url, **kw)
+            if r.status_code not in self.RETRY_STATUSES or attempt == self.retries:
+                return r
+            self._slow[host] = max(self._slow.get(host, self.delay), self.delay) * 2
+            if self.delay:  # delay=0 is the test-suite setting: don't sleep
+                time.sleep(self._retry_after(r, attempt))
+        return r
 
     def get(self, url: str, **kw) -> httpx.Response:
         return self.request("GET", url, **kw)

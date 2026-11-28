@@ -54,12 +54,31 @@ understood), `remote`, `posted_within_days`, `search_text` (typed into the porta
 ATS, narrows huge boards server-side), `profile` / `resume_path`, `min_score`.
 
 Which criteria file is used:
-1. `-c <file>` if given;
+1. `-c <file>` if given. With `--from-root`, that file is first (re)built from the project-root `criteria.yaml`;
 2. otherwise `./criteria.yaml` in the current directory;
 3. otherwise `criteria.yaml` at the project root;
 4. otherwise none — every job is listed. `--all` forces this even if a criteria file exists.
 
-The first line of output says which file was used (`criteria: …`).
+The first line of output says which file was used (`criteria: …`), including provenance and overrides for `--from-root`.
+
+### One root file, never write a criteria file from scratch
+
+`criteria.yaml` at the project root is the single source of truth, and a search never modifies it. For a
+one-off search, build the company file as a **copy** of it plus only the extra filters the request adds:
+
+```bash
+.venv/bin/jobsearch "<careers-url>" -c resources/criteria_<company>.yaml --from-root \
+  --set posted_within_days=30 --add keywords_any=software --no-llm --limit 0 -o resources/<company>_<date>.json
+```
+
+`--set KEY=VALUE` replaces a field; `--add KEY=VALUE` appends to a list field without duplicating. Both need
+`--from-root`, `KEY` must be a real criteria field, values are YAML-parsed and lists are comma-separated
+(`--set locations=Remote - US,USA`).
+
+Why: a from-scratch file silently drops every filter that lives only in the root file. A Hasbro search run with a
+file containing only `keywords_any: ["software"]` returned 0 of 95 jobs. The one in-window senior role was titled
+"Senior Full Stack Engineer", and the root file's `"engineer"` keyword would have matched it. The from-scratch file also lost the root `locations` and
+`exclude_title` filters.
 
 ## Results
 
@@ -70,7 +89,7 @@ Columns: `score, title, company, location, remote, department, posted_at, url, s
 
 ## Options
 
-`-c/--criteria FILE` · `--all` · `-o/--out FILE.csv|FILE.json` · `--no-llm` · `--headful` (watch the browser) ·
+`-c/--criteria FILE` · `--from-root` · `--set KEY=VALUE` · `--add KEY=VALUE` · `--all` · `-o/--out FILE.csv|FILE.json` · `--no-llm` · `--headful` (watch the browser) ·
 `--refresh` (ignore cached recipe) · `--limit N` (rows printed) · `-q` (no progress log)
 
 ## Using this tool from an AI agent
@@ -97,14 +116,17 @@ debugging sites). No API key is needed. Always pass `--no-llm`.
    its official careers page and confirm it with them if there's any doubt.
 3. **Criteria:**
    - Read `criteria.yaml` at the project root if it exists. Its `profile` is the user's background; use it for ranking.
-   - For a one-off search, **don't overwrite the user's `criteria.yaml`**. Write a separate file
-     (e.g. `resources/criteria_<company>.yaml`) and pass it with `-c`.
+   - For a one-off search, **don't overwrite the user's `criteria.yaml`** and **never write a company criteria
+     file from scratch**. Let the tool copy the root file with `--from-root` (step 4), adding only the filters
+     the request itself provides via `--set` / `--add`. Drop `--set` / `--add` when the request adds nothing
+     beyond the root file.
    - Keep the hard filters **loose**: they're for recall, and you supply the precision.
-     Example: use `keywords_any: ["software"]` rather than an exact title, and leave out `exclude_title` unless the user asked for exclusions.
+     The root file's keywords are already broad; only add a keyword when the request needs one, and don't add `exclude_title` entries unless the user asked for exclusions.
    - Use `search_text` for very large boards (Workday or Amazon-style sites with thousands of jobs).
 4. **Run** (JSON output is easiest for you to read):
    ```bash
-   .venv/bin/jobsearch "<careers-url>" -c <criteria-file> --no-llm --limit 0 -o resources/<company>_<date>.json
+   .venv/bin/jobsearch "<careers-url>" -c resources/criteria_<company>.yaml --from-root \
+     --set posted_within_days=30 --add keywords_any=software --no-llm --limit 0 -o resources/<company>_<date>.json
    ```
    - The first run on an unknown site can take **1–5 minutes** (browser discovery and paging), so use a long
      timeout or run it in the background. Cached repeat runs take seconds.
@@ -123,6 +145,8 @@ debugging sites). No API key is needed. Always pass `--no-llm`.
 These signs mean extraction failed, not that there are no jobs:
 - a `WARNING INCOMPLETE: fetched X of Y …` line. The tool prints it whenever the site's API or results page
   reports more jobs than were fetched. **Never present those results as complete.**
+- a `WARNING BLOCKED: …` line. The site answered HTTP 401/403/429 to automated access, so 0 jobs does not mean
+  0 openings. The tool doesn't bypass the block; try the company's own job board (Workday, Greenhouse, Lever…) URL instead.
 - 0 jobs;
 - far fewer jobs than the site's own "N results" count (the tool can't always read that count);
 - titles that aren't jobs (tags, menu items, articles).

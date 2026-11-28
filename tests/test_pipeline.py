@@ -30,3 +30,13 @@ def test_switches_to_ats_when_job_links_point_to_one(monkeypatch, tmp_path):
     assert got.tier == "ats" and got.adapter.name == "greenhouse" and got.jobs[0].description == "desc"
     assert _ats_behind([Job(id="1", title="t", url="https://x.com/j/1")], PoliteClient(delay=0),
                        Criteria(), "x.com", lambda m: None) is None
+
+
+def test_blocked_site_warns(monkeypatch):
+    from jobsearch import pipeline
+    from jobsearch.models import Criteria
+    logs = []
+    monkeypatch.setattr(pipeline, "fetch_jobs",
+                        lambda *a, **k: pipeline.Fetched([], "dom", "x", blocked_status=403))
+    pipeline.run("https://x.com", Criteria(), pipeline.Options(log=logs.append), None)
+    assert any(m.startswith("WARNING BLOCKED") for m in logs)

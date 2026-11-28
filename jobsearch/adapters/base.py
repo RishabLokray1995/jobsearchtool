@@ -10,6 +10,7 @@ from ..util import PoliteClient
 
 class Adapter(ABC):
     name: str = "base"
+    last_total: int | None = None  # jobs the board reported on the last fetch_all, when known
 
     @abstractmethod
     def match(self, url: str) -> dict[str, Any] | None:

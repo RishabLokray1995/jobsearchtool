@@ -1,3 +1,7 @@
+# Template for the single root criteria file: copy this to criteria.yaml and edit it.
+# One-off searches never start from a blank file; they copy criteria.yaml with
+# `jobsearch <url> -c resources/criteria_x.yaml --from-root [--set K=V] [--add K=V]`.
+
 # Hard filters (cheap, applied first). All optional.
 keywords_any: ["backend", "platform", "software engineer", "infrastructure"]   # title/department must contain one
 exclude_title: ["intern", "manager", "director", "principal"]

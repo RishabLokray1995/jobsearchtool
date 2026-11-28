@@ -134,3 +134,17 @@ def test_reported_total_from_page_text():
     assert reported_total("Showing 1-20 of 1,204 jobs") == 1204
     assert reported_total("42 open positions found") == 42
     assert reported_total("Join our 18,000 employees worldwide") is None
+
+
+def test_us_filter_whole_words_and_known_cities():
+    c = Criteria(locations=["US", "USA"])
+    assert passes(job(location="Austin, TX"), c)  # "us" inside "austin" is not the reason
+    assert passes(job(location="San Jose, CA"), c)
+    assert passes(job(location="Salt Lake City, UT"), c)
+    assert passes(job(location="Tulsa, OK"), c)  # unknown city, recognised state code
+    assert passes(job(location="Somewhere Unrecognised"), c)  # can't tell: kept for ranking
+    assert not passes(job(location="Toronto, ON, CA"), c)
+    assert not passes(job(location="Bengaluru, India"), c)
+    assert not passes(job(location="Munich, Germany"), c)
+    # a plain wanted city is matched as a whole word, not a substring
+    assert not passes(job(location="Austin, TX"), Criteria(locations=["Aust"]))

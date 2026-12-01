@@ -241,6 +241,10 @@ def run(url: str, c: Criteria, opts: Options, llm: LLM | None, filter_jobs: bool
         opts.log(f"WARNING BLOCKED: the site answered HTTP {fetched.blocked_status} to automated access, so "
                  f"0 jobs does not mean 0 openings. The block is not bypassed. Try the company's job board "
                  f"directly (e.g. its Workday, Greenhouse, Lever or iCIMS page) and rerun with that URL.")
+    elif not jobs:
+        opts.log("WARNING NO JOBS: nothing was extracted. That usually means extraction failed, not that the "
+                 "company has no openings. Rerun with the site's job-search page URL, use --refresh, or "
+                 "investigate and fix the tool (see README).")
     if not filter_jobs:
         return jobs, fetched
     jobs = apply_filters(jobs, c)

@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import Error as PWError
 from playwright.sync_api import Page, sync_playwright
@@ -40,6 +40,17 @@ def is_tracker_url(url: str) -> bool:
     cannot stall a run behind tracker-permission prompts."""
     host = urlparse(url).hostname or ""
     return any(part in host for part in BLOCKED_HOST_PARTS)
+
+
+def is_jobs_link(text: str, href: str) -> bool:
+    """A 'View open roles'-style link worth following. In-page tabs/anchors (href='#...') and
+    'recently viewed / saved jobs' widgets match the wording but lead nowhere."""
+    text = text.strip()
+    if not text or len(text) > 60 or not JOB_LINK_TEXT.search(text):
+        return False
+    if href.startswith("#") or re.search(r"recent|saved|viewed|favou?rite|alert", text, re.I):
+        return False
+    return True
 
 
 @dataclass
@@ -193,11 +204,17 @@ class BrowserSession:
             el = loc.nth(i)
             try:
                 text = (el.inner_text(timeout=500) or "").strip()
-                if not text or len(text) > 60 or not JOB_LINK_TEXT.search(text) or not el.is_visible():
-                    continue
                 href = el.get_attribute("href") or ""
-                if href.startswith("http") and urlparse(href).hostname != urlparse(self.page.url).hostname:
-                    self.goto(href)  # avoid popups / new tabs for cross-site links
+                if not is_jobs_link(text, href):
+                    continue
+                visible = el.is_visible()
+                real_href = bool(href) and not href.lower().startswith(("javascript", "mailto", "tel"))
+                if not visible and not real_href:
+                    continue
+                if real_href and (not visible or (href.startswith("http")
+                                                  and urlparse(href).hostname != urlparse(self.page.url).hostname)):
+                    # hidden (e.g. inside an inactive tab panel) or cross-site: navigate instead of clicking
+                    self.goto(urljoin(self.page.url, href))
                 else:
                     el.click(timeout=5000)
                     self.settle(2500)

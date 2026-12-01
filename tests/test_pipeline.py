@@ -40,3 +40,12 @@ def test_blocked_site_warns(monkeypatch):
                         lambda *a, **k: pipeline.Fetched([], "dom", "x", blocked_status=403))
     pipeline.run("https://x.com", Criteria(), pipeline.Options(log=logs.append), None)
     assert any(m.startswith("WARNING BLOCKED") for m in logs)
+
+
+def test_zero_jobs_warns_even_when_not_blocked(monkeypatch):
+    from jobsearch import pipeline
+    from jobsearch.models import Criteria
+    logs = []
+    monkeypatch.setattr(pipeline, "fetch_jobs", lambda *a, **k: pipeline.Fetched([], "dom", "x"))
+    pipeline.run("https://x.com", Criteria(), pipeline.Options(log=logs.append), None)
+    assert any(m.startswith("WARNING NO JOBS") for m in logs)
